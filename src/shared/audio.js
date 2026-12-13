@@ -131,6 +131,43 @@ export class AudioEngine {
     this.playTone(630, semitones, "triangle", 0.03, 0.1, 0.025);
   }
 
+  playChainTick(chainCount = 1) {
+    if (this.muted) return;
+    // Escalating pentatonic steps upward as chain climbs
+    const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28];
+    const idx = Math.max(0, Math.min(scale.length - 1, chainCount - 1));
+    const semi = scale[idx];
+    this.playTone(392, semi, "sine", 0.055, 0.09);
+    this.playTone(588, semi, "triangle", 0.035, 0.11, 0.02);
+
+    // x5+ bass impact layer
+    if (chainCount >= 5) {
+      this.playTone(95, 0, "sine", 0.15, 0.14, 0, 42);
+    }
+    // x10+ euphoric chord swell
+    if (chainCount >= 10) {
+      this.playTone(523.25, 0, "sine", 0.06, 0.34, 0.01);
+      this.playTone(659.25, 0, "triangle", 0.055, 0.36, 0.03);
+      this.playTone(783.99, 0, "sine", 0.055, 0.4, 0.05);
+      this.playTone(1046.5, 0, "sine", 0.045, 0.44, 0.07);
+    }
+  }
+
+  playVaalTension() {
+    if (this.muted) return;
+    this.playTone(58, 0, "sawtooth", 0.14, 0.58, 0, 148);
+    this.playTone(87, 0, "triangle", 0.08, 0.56, 0.05, 220);
+    this.noiseBurst(0.55, 0.06, 380, 0.02, "bandpass", 1800);
+  }
+
+  playGlassShatter() {
+    if (this.muted) return;
+    this.noiseBurst(0.24, 0.22, 4400, 0, "highpass", 1100);
+    this.playTone(1480, 0, "sawtooth", 0.09, 0.08, 0, 420);
+    this.playTone(980, 0, "triangle", 0.08, 0.12, 0.03, 210);
+    this.playVaal(true);
+  }
+
   playBeaconChime() {
     this.playTone(523.25, 0, "triangle", 0.07, 0.16);
     this.playTone(783.99, 0, "sine", 0.07, 0.22, 0.06);
