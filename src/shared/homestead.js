@@ -59,6 +59,7 @@ export class HomesteadSystem {
   constructor(bus, hooks = {}) {
     this.bus = bus;
     this.hooks = hooks;
+    this.rng = hooks.rng || Math.random;
     this.plots = [];
     for (let y = 2; y <= 4; y++) {
       for (let x = 2; x <= 5; x++) {
@@ -68,7 +69,7 @@ export class HomesteadSystem {
           cropType: (x + y) % 2 === 0 ? "ember_berry" : "verdant_herb",
           state: "GROWING",
           water: 45,
-          growth: Math.random() * 55
+          growth: this.rng() * 55
         });
       }
     }
@@ -86,7 +87,7 @@ export class HomesteadSystem {
     this.jobs = [];
     this.droppedItems = [];
     this.eggs = [];
-    this.eggBag = [createEgg(WILD_POOL[3])];
+    this.eggBag = [createEgg(WILD_POOL[3], null, false, this.rng)];
     this.spellBag = ["ARC_VOLLEY"];
   }
 
@@ -174,11 +175,11 @@ export class HomesteadSystem {
       if (egg.progress >= 100) {
         this.eggs.splice(i, 1);
         const baby = createCreature({
-          id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          id: `c_${Date.now()}_${Math.floor(this.rng() * 1e6).toString(36)}`,
           name: egg.name,
           species: egg.species,
           color: egg.color,
-          stats: { atk: 10 + Math.floor(Math.random() * 4), spd: 8 + Math.floor(Math.random() * 4) },
+          stats: { atk: 10 + Math.floor(this.rng() * 4), spd: 8 + Math.floor(this.rng() * 4) },
           workSkills: egg.workSkills,
           innateTraitId: egg.innateTraitId,
           fusedTraitId: egg.fusedTraitId

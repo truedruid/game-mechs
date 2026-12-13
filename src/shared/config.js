@@ -1,6 +1,4 @@
-window.VB = window.VB || {};
-
-window.VB.Config = {
+export const VB_CONFIG = {
   SAVE_KEY: 'vaultbreaker_exalted_save_v1',
   DICE_REGEN_MS: 4000,
   FLASH_DURATION_MS: 35000,
@@ -52,3 +50,5 @@ window.VB.Config = {
     '\u{1F525} Vaal Aspect', '\u{1F319} Lunar Relic', '\u{1F409} Wyrm Signet', '\u{1FA9E} Astral Shard'
   ]
 };
+
+export default VB_CONFIG;

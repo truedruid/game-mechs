@@ -56,9 +56,9 @@ export function createRng(seedStr) {
   };
 }
 
-export function rollWeighted(items) {
+export function rollWeighted(items, rng = Math.random) {
   const total = items.reduce((s, i) => s + i.weight, 0);
-  let r = Math.random() * total;
+  let r = rng() * total;
   for (const item of items) {
     r -= item.weight;
     if (r <= 0) return item;
@@ -81,18 +81,19 @@ export const AFFIX_POOL = [
   { id: "FIRE_CONV", stat: "firePct",   min: 15, max: 40, tag: "FIRE",      label: "+{v}% Elem Syn" }
 ];
 
-export function generateGearItem(slot = "RELIC", isEliteDrop = false) {
+let gearUidSeq = 1;
+export function generateGearItem(slot = "RELIC", isEliteDrop = false, rng = Math.random) {
   const pool = isEliteDrop ? RARITIES.map((r, i) => ({ ...r, weight: i === 0 ? 15 : r.weight * 1.8 })) : RARITIES;
-  const rarity = rollWeighted(pool);
+  const rarity = rollWeighted(pool, rng);
   const avail = [...AFFIX_POOL];
   const affixes = [];
   for (let i = 0; i < rarity.affixCount && avail.length; i++) {
-    const tpl = avail.splice(Math.floor(Math.random() * avail.length), 1)[0];
-    const val = Math.floor(tpl.min + Math.random() * (tpl.max - tpl.min + 1));
+    const tpl = avail.splice(Math.floor(rng() * avail.length), 1)[0];
+    const val = Math.floor(tpl.min + rng() * (tpl.max - tpl.min + 1));
     affixes.push({ id: tpl.id, stat: tpl.stat, tag: tpl.tag, value: val, text: tpl.label.replace("{v}", val) });
   }
   return {
-    uid: `g_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    uid: `g_${gearUidSeq++}_${Math.floor(rng() * 1e6).toString(36)}`,
     slot,
     rarity: rarity.id,
     beamColor: rarity.beamColor,
@@ -103,12 +104,12 @@ export function generateGearItem(slot = "RELIC", isEliteDrop = false) {
   };
 }
 
-export function generateSocketedRelic() {
-  const relic = generateGearItem("RELIC", true);
+export function generateSocketedRelic(rng = Math.random) {
+  const relic = generateGearItem("RELIC", true, rng);
   relic.rarity = "EPIC";
   relic.beamColor = "#ffd33d";
   const keys = Object.keys(TRAITS);
-  relic.grantedTraitId = keys[Math.floor(Math.random() * keys.length)];
+  relic.grantedTraitId = keys[Math.floor(rng() * keys.length)];
   relic.affixes.push({
     id: "TRAIT_SOCKET",
     stat: "traitSocket",
@@ -216,7 +217,8 @@ export const TRAITS = {
     icd: 0.16,
     execute: (ctx) => {
       if (!ctx.target || ctx.payload.isChain) return;
-      if (Math.random() < 0.35 + (ctx.run?.procChanceBonus || 0)) {
+      const rFn = ctx.rng || Math.random;
+      if (rFn() < 0.35 + (ctx.run?.procChanceBonus || 0)) {
         if (ctx.mode === "REALM" && ctx.engine) {
           ctx.engine.floor.igniteAt(ctx.target.pos.x, ctx.target.pos.y, { hopDelay: 0.04 }, ctx.bus);
         }
@@ -285,7 +287,8 @@ export const TRAITS = {
     icd: 0.22,
     execute: (ctx) => {
       if (!ctx.target || ctx.payload.isChain || ctx.mode !== "REALM") return;
-      if (Math.random() < 0.32 + (ctx.run?.procChanceBonus || 0)) {
+      const rFn = ctx.rng || Math.random;
+      if (rFn() < 0.32 + (ctx.run?.procChanceBonus || 0)) {
         if (ctx.engine) ctx.engine.floor.electrifyAt(ctx.target.pos.x, ctx.target.pos.y, { pulseDuration: 0.32 }, ctx.bus);
         ctx.bus.emit("CHAIN_LIGHTNING", {
           source: ctx.owner,
@@ -314,7 +317,8 @@ export const TRAITS = {
     globalTrigger: true,
     execute: (ctx) => {
       if (ctx.mode !== "REALM" || !ctx.owner.spellId || ctx.payload.isEcho) return;
-      if (Math.random() < 0.45 + (ctx.run?.procChanceBonus || 0)) {
+      const rFn = ctx.rng || Math.random;
+      if (rFn() < 0.45 + (ctx.run?.procChanceBonus || 0)) {
         const gem = SPELL_GEMS[ctx.owner.spellId];
         if (gem?.cast(ctx.owner, ctx.engine, 0.65)) {
           ctx.bus.emit(EVENTS.ON_ALLY_CAST, { actor: ctx.owner, spellId: gem.id, isEcho: true });
@@ -525,13 +529,14 @@ export function fuseCreatures(a, b, id) {
   });
 }
 
-export function createEgg(tpl, partner = null, guaranteedMutation = false) {
+let eggUidSeq = 1;
+export function createEgg(tpl, partner = null, guaranteedMutation = false, rng = Math.random) {
   const keys = Object.keys(TRAITS).filter(k => k !== tpl.trait);
   const fusedTraitId = guaranteedMutation
-    ? keys[Math.floor(Math.random() * keys.length)]
-    : (partner && Math.random() < 0.35 ? partner.traits[0] : null);
+    ? keys[Math.floor(rng() * keys.length)]
+    : (partner && rng() < 0.35 ? partner.traits[0] : null);
   return {
-    uid: `egg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    uid: `egg_${eggUidSeq++}_${Math.floor(rng() * 1e6).toString(36)}`,
     species: tpl.species,
     name: guaranteedMutation ? `Mut-${tpl.name}` : tpl.name,
     color: tpl.color,
@@ -574,3 +579,140 @@ export function compileCombatStats(creature) {
   }
   return out;
 }
+
+export const CONFIG = {
+  REROLL_COST: 3,
+  MAX_SLOTS: 6
+};
+
+export const WEAPON_DEFS = {
+  water_geyser: {
+    id: "water_geyser",
+    name: "Tidal Mortar",
+    cost: 4,
+    element: "WATER",
+    dmg: 14,
+    cd: 1.45,
+    splashRadius: 38,
+    icon: "💧",
+    color: "#38bdf8",
+    desc: "Lobs water orbs that soak enemies & paint Water pools."
+  },
+  oil_flask: {
+    id: "oil_flask",
+    name: "Pitch Flask",
+    cost: 4,
+    element: "OIL",
+    dmg: 11,
+    cd: 1.75,
+    splashRadius: 40,
+    icon: "🛢️",
+    color: "#a855f7",
+    desc: "Transmutes Water or coats floor in flammable Oil."
+  },
+  ember_lance: {
+    id: "ember_lance",
+    name: "Ember Lance",
+    cost: 5,
+    element: "FIRE",
+    dmg: 19,
+    cd: 1.1,
+    pierce: 2,
+    icon: "🔥",
+    color: "#f97316",
+    desc: "Piercing fire bolts that ignite enemies & Oil pools."
+  },
+  storm_coil: {
+    id: "storm_coil",
+    name: "Storm Coil",
+    cost: 5,
+    element: "LIGHTNING",
+    dmg: 21,
+    cd: 1.35,
+    icon: "⚡",
+    color: "#facc15",
+    desc: "Zaps foes & electrifies wet floors into Shock chains."
+  },
+  frost_prism: {
+    id: "frost_prism",
+    name: "Frost Prism",
+    cost: 6,
+    element: "WATER",
+    dmg: 17,
+    cd: 1.25,
+    chill: true,
+    icon: "❄️",
+    color: "#7dd3fc",
+    desc: "Chills enemies & floods Water beneath targets."
+  },
+  solar_orb: {
+    id: "solar_orb",
+    name: "Solar Catalyst",
+    cost: 7,
+    element: "FIRE",
+    dmg: 26,
+    cd: 1.7,
+    splashRadius: 50,
+    icon: "☀️",
+    color: "#fb923c",
+    desc: "Heavy solar blasts triggering chain ignitions."
+  }
+};
+
+export const RELIC_POOL = [
+  {
+    id: "loaded_dice",
+    name: "Loaded Rune",
+    icon: "🎲",
+    color: "#fbbf24",
+    desc: "Every 3rd free reroll stays free; +15% Trait proc.",
+    onAcquire: (g) => { g.freeRerolls += 1; },
+    applyToCombat: (run) => { run.procChanceBonus += 0.15; }
+  },
+  {
+    id: "merchant_seal",
+    name: "Merchant Seal",
+    icon: "⚖️",
+    color: "#34d399",
+    desc: "Shop rerolls cost 1 less Gold; +35px Magnet.",
+    beforeRoll: (ctx) => { ctx.cost = Math.max(0, ctx.cost - 1); },
+    applyToCombat: (run) => { run.magnetRadius += 35; }
+  },
+  {
+    id: "fusion_core",
+    name: "Fusion Core",
+    icon: "🔮",
+    color: "#d2a8ff",
+    desc: "Each 3-of-a-kind Merge grants +2 Gold; +20% Ally Fire Rate.",
+    onMerge: (g) => { g.gold += 2; },
+    applyToCombat: (run) => { run.allyFireRateMult *= 1.2; }
+  },
+  {
+    id: "storm_capacitor",
+    name: "Tempest Rod",
+    icon: "⚡",
+    color: "#38bdf8",
+    desc: "+2 Shock Jumps & +25% Lightning damage.",
+    applyToCombat: (run) => { run.shockChainJumps += 2; run.tagBonusMult.LIGHTNING += 0.25; }
+  },
+  {
+    id: "pyre_heart",
+    name: "Pyre Heart",
+    icon: "❤️‍🔥",
+    color: "#f97316",
+    desc: "+30 Max HP, Heal +20, +25% Fire damage.",
+    applyToCombat: (run) => {
+      run.player.maxHp += 30;
+      run.player.hp = Math.min(run.player.maxHp, run.player.hp + 20);
+      run.tagBonusMult.FIRE += 0.25;
+    }
+  },
+  {
+    id: "prism_lens",
+    name: "Prism Lens",
+    icon: "💎",
+    color: "#e879f9",
+    desc: "+22% Floor Pool Radius & +1 Overload Rank.",
+    applyToCombat: (run) => { run.floorRadiusMult *= 1.22; run.overloadRank += 1; }
+  }
+];

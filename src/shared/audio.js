@@ -1,156 +1,264 @@
-window.VB = window.VB || {};
+import { EVENTS } from "./data.js";
 
-window.VB.Audio = {
-  ctx: null,
-  enabled: true,
+export class AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.noiseBuf = null;
+    this.muted = false;
+  }
+
+  get enabled() {
+    return !this.muted;
+  }
+
+  set enabled(val) {
+    this.muted = !val;
+  }
 
   init() {
+    if (typeof window === "undefined") return null;
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) this.ctx = new AC();
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === "suspended") {
       this.ctx.resume().catch(() => {});
     }
-  },
-
-  semiFreq(baseHz, semitones) {
-    return baseHz * Math.pow(2, semitones / 12);
-  },
-
-  tone(freq, dur, type = 'sine', vol = 0.14, delay = 0, slideTo = null) {
-    if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
-
-    const t0 = this.ctx.currentTime + delay;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
-
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(vol, t0 + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
-  },
-
-  noiseBurst(dur = 0.12, vol = 0.12, highpass = 1200, delay = 0) {
-    if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
-
-    const sr = this.ctx.sampleRate;
-    const buf = this.ctx.createBuffer(1, Math.floor(sr * dur), sr);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < data.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    if (this.ctx && !this.noiseBuf) {
+      const sr = this.ctx.sampleRate;
+      this.noiseBuf = this.ctx.createBuffer(1, sr, sr);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < sr; i++) d[i] = Math.random() * 2 - 1;
     }
+    return this.ctx;
+  }
 
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = highpass;
-
-    const gain = this.ctx.createGain();
-    const t0 = this.ctx.currentTime + delay;
-    gain.gain.setValueAtTime(vol, t0);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    src.start(t0);
-  },
-
-  playDiceStep(step) {
-    this.tone(this.semiFreq(300, step), 0.06, 'triangle', 0.09);
-  },
-
-  playCoin(combo = 0) {
-    const f = this.semiFreq(987.77, Math.min(combo, 12));
-    this.tone(f, 0.08, 'sine', 0.1);
-    this.tone(f * 1.5, 0.14, 'triangle', 0.08, 0.045);
-  },
-
-  playMerge(tier, combo = 0) {
-    const base = this.semiFreq(261.63, Math.min(combo + tier * 2, 24));
-    this.tone(base, 0.14, 'triangle', 0.16);
-    this.tone(base * 1.25, 0.18, 'sine', 0.12, 0.04);
-    this.tone(base * 1.5, 0.24, 'sine', 0.12, 0.08);
-    if (tier >= 5) this.playLootBeam(tier);
-  },
-
-  playTapChest(step, upgraded) {
-    const f = this.semiFreq(220, step * 2);
-    this.tone(95, 0.12, 'sine', 0.22, 0, 42);
-    this.tone(f, 0.15, upgraded ? 'sawtooth' : 'triangle', upgraded ? 0.14 : 0.09);
-    if (upgraded) {
-      this.tone(f * 1.5, 0.22, 'sine', 0.16, 0.05);
-      this.noiseBurst(0.1, 0.09, 2600, 0.03);
-    }
-  },
-
-  playLootBeam(tier) {
-    if (tier <= 1) {
-      this.tone(440, 0.07, 'sine', 0.06);
-    } else if (tier === 2) {
-      this.tone(587.33, 0.16, 'triangle', 0.11);
-      this.tone(880, 0.2, 'sine', 0.08, 0.04);
-    } else if (tier === 3) {
-      this.tone(523.25, 0.2, 'triangle', 0.13);
-      this.tone(659.25, 0.24, 'sine', 0.12, 0.05);
-      this.tone(783.99, 0.3, 'sine', 0.11, 0.1);
-    } else if (tier === 4) {
-      this.tone(110, 0.25, 'sine', 0.24, 0, 45);
-      this.tone(440, 0.35, 'sawtooth', 0.09);
-      this.tone(659.25, 0.4, 'triangle', 0.14, 0.05);
-      this.tone(880, 0.45, 'sine', 0.14, 0.1);
-    } else if (tier === 5) {
-      this.tone(100, 0.42, 'sine', 0.35, 0, 32);
-      this.noiseBurst(0.18, 0.16, 3200, 0);
-      this.tone(1046.5, 0.75, 'sine', 0.22, 0.02);
-      this.tone(1053.0, 0.75, 'triangle', 0.14, 0.02);
-      this.tone(1567.98, 0.85, 'sine', 0.18, 0.06);
-      this.tone(2093.0, 0.95, 'sine', 0.13, 0.1);
-    } else {
-      this.tone(90, 0.6, 'sine', 0.4, 0, 26);
-      this.noiseBurst(0.28, 0.2, 3800, 0);
-      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0];
-      notes.forEach((n, idx) => {
-        this.tone(n, 0.9, idx % 2 ? 'triangle' : 'sine', 0.16, idx * 0.045);
-      });
-    }
-  },
-
-  playVaal(bricked) {
-    this.tone(120, 0.3, 'sawtooth', 0.18, 0, bricked ? 35 : 240);
-    this.noiseBurst(0.16, 0.15, bricked ? 700 : 2800, 0.02);
-    if (!bricked) {
-      this.tone(880, 0.4, 'sine', 0.18, 0.06);
-      this.tone(1318.5, 0.5, 'sine', 0.15, 0.12);
-    }
-  },
-
-  playPiggyBreak() {
-    this.tone(130, 0.3, 'sine', 0.3, 0, 45);
-    this.noiseBurst(0.2, 0.18, 2200, 0);
-    for (let i = 0; i < 8; i++) {
-      this.tone(this.semiFreq(784, i * 2), 0.18, 'sine', 0.12, i * 0.05);
-    }
-  },
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+  }
 
   toggle() {
-    this.enabled = !this.enabled;
-    const btn = document.getElementById('btn-sound');
-    if (btn) btn.textContent = this.enabled ? '\u{1F50A} AUDIO: ON' : '\u{1F507} AUDIO: OFF';
-    if (this.enabled) this.playCoin(2);
+    this.muted = !this.muted;
+    if (!this.muted) this.playCoin(2);
+    return !this.muted;
   }
-};
+
+  semiFreq(baseHz, semitones = 0) {
+    return baseHz * Math.pow(2, semitones / 12);
+  }
+
+  playTone(baseFreq, semitones = 0, type = "sine", vol = 0.1, dur = 0.1, delay = 0, slideTo = null) {
+    if (this.muted) return;
+    try {
+      const c = this.init();
+      if (!c) return;
+      const freq = Math.max(20, this.semiFreq(baseFreq, semitones));
+      const t0 = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+      }
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(vol, t0 + Math.min(0.012, dur * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    } catch (_) {}
+  }
+
+  tone(freq, dur = 0.06, type = "triangle", vol = 0.03, endFreqOrDelay = null, maybeDelay = 0) {
+    // Supports both core.js (freq, dur, type, vol, endFreq, delay) and VB (freq, dur, type, vol, delay, slideTo)
+    if (this.muted) return;
+    let delay = 0;
+    let slideTo = null;
+    if (typeof endFreqOrDelay === "number" && endFreqOrDelay > 10) {
+      slideTo = endFreqOrDelay;
+      delay = maybeDelay || 0;
+    } else if (typeof endFreqOrDelay === "number") {
+      delay = endFreqOrDelay;
+      slideTo = maybeDelay > 10 ? maybeDelay : null;
+    }
+    this.playTone(freq, 0, type, vol, dur, delay, slideTo);
+  }
+
+  noiseBurst(dur = 0.12, vol = 0.12, highpass = 1200, delay = 0, filterType = "bandpass", endFreq = null) {
+    if (this.muted) return;
+    try {
+      const c = this.init();
+      if (!c) return;
+      const sr = c.sampleRate;
+      const buf = c.createBuffer(1, Math.max(1, Math.floor(sr * dur)), sr);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      }
+      const src = c.createBufferSource();
+      src.buffer = buf;
+
+      const filter = c.createBiquadFilter();
+      filter.type = filterType;
+      const t0 = c.currentTime + delay;
+      filter.frequency.setValueAtTime(highpass, t0);
+      if (endFreq) {
+        filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t0 + dur);
+      }
+
+      const gain = c.createGain();
+      gain.gain.setValueAtTime(vol, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(c.destination);
+      src.start(t0);
+      src.stop(t0 + dur + 0.01);
+    } catch (_) {}
+  }
+
+  noise(filterType = "bandpass", freq = 1000, endFreq = null, dur = 0.16, vol = 0.04) {
+    this.noiseBurst(dur, vol, freq, 0, filterType, endFreq);
+  }
+
+  playKillChime(combo = 0) {
+    const semitones = Math.min(combo, 12);
+    this.playTone(420, semitones, "sine", 0.045, 0.08);
+    this.playTone(630, semitones, "triangle", 0.03, 0.1, 0.025);
+  }
+
+  playBeaconChime() {
+    this.playTone(523.25, 0, "triangle", 0.07, 0.16);
+    this.playTone(783.99, 0, "sine", 0.07, 0.22, 0.06);
+    this.playTone(1046.5, 0, "sine", 0.06, 0.28, 0.12);
+  }
+
+  playMergeFanfare(tier = 2, combo = 0) {
+    const base = this.semiFreq(261.63, Math.min(combo + tier * 2, 24));
+    this.playTone(base, 0, "triangle", 0.14, 0.14);
+    this.playTone(base * 1.25, 0, "sine", 0.11, 0.18, 0.04);
+    this.playTone(base * 1.5, 0, "sine", 0.11, 0.24, 0.08);
+    this.playTone(base * 2.0, 0, "triangle", 0.09, 0.28, 0.12);
+    if (tier >= 5) this.playLootBeam(tier);
+  }
+
+  playDiceStep(step = 0) {
+    this.playTone(300, step, "triangle", 0.09, 0.06);
+  }
+
+  playCoin(combo = 0) {
+    const semi = Math.min(combo, 12);
+    this.playTone(987.77, semi, "sine", 0.09, 0.08);
+    this.playTone(987.77 * 1.5, semi, "triangle", 0.07, 0.14, 0.045);
+  }
+
+  playTapChest(step = 1, upgraded = false) {
+    const f = this.semiFreq(220, step * 2);
+    this.playTone(95, 0, "sine", 0.2, 0.12, 0, 42);
+    this.playTone(f, 0, upgraded ? "sawtooth" : "triangle", upgraded ? 0.13 : 0.09, 0.15);
+    if (upgraded) {
+      this.playTone(f * 1.5, 0, "sine", 0.15, 0.22, 0.05);
+      this.noiseBurst(0.1, 0.09, 2600, 0.03);
+    }
+  }
+
+  playLootBeam(tier = 3) {
+    if (tier <= 1) {
+      this.playTone(440, 0, "sine", 0.06, 0.07);
+    } else if (tier === 2) {
+      this.playTone(587.33, 0, "triangle", 0.1, 0.16);
+      this.playTone(880, 0, "sine", 0.08, 0.2, 0.04);
+    } else if (tier === 3) {
+      this.playTone(523.25, 0, "triangle", 0.12, 0.2);
+      this.playTone(659.25, 0, "sine", 0.11, 0.24, 0.05);
+      this.playTone(783.99, 0, "sine", 0.1, 0.3, 0.1);
+    } else if (tier === 4) {
+      this.playTone(110, 0, "sine", 0.2, 0.25, 0, 45);
+      this.playTone(440, 0, "sawtooth", 0.08, 0.35);
+      this.playTone(659.25, 0, "triangle", 0.12, 0.4, 0.05);
+      this.playTone(880, 0, "sine", 0.12, 0.45, 0.1);
+    } else if (tier === 5) {
+      this.playTone(100, 0, "sine", 0.3, 0.42, 0, 32);
+      this.noiseBurst(0.18, 0.14, 3200, 0);
+      this.playTone(1046.5, 0, "sine", 0.18, 0.75, 0.02);
+      this.playTone(1053.0, 0, "triangle", 0.12, 0.75, 0.02);
+      this.playTone(1567.98, 0, "sine", 0.15, 0.85, 0.06);
+      this.playTone(2093.0, 0, "sine", 0.11, 0.95, 0.1);
+    } else {
+      this.playTone(90, 0, "sine", 0.35, 0.6, 0, 26);
+      this.noiseBurst(0.28, 0.18, 3800, 0);
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0];
+      notes.forEach((n, idx) => {
+        this.playTone(n, 0, idx % 2 ? "triangle" : "sine", 0.14, 0.9, idx * 0.045);
+      });
+    }
+  }
+
+  playVaal(bricked = false) {
+    this.playTone(120, 0, "sawtooth", 0.16, 0.3, 0, bricked ? 35 : 240);
+    this.noiseBurst(0.16, 0.14, bricked ? 700 : 2800, 0.02);
+    if (!bricked) {
+      this.playTone(880, 0, "sine", 0.16, 0.4, 0.06);
+      this.playTone(1318.5, 0, "sine", 0.14, 0.5, 0.12);
+    }
+  }
+
+  playPiggyBreak() {
+    this.playTone(130, 0, "sine", 0.28, 0.3, 0, 45);
+    this.noiseBurst(0.2, 0.16, 2200, 0);
+    for (let i = 0; i < 8; i++) {
+      this.playTone(784, i * 2, "sine", 0.11, 0.18, i * 0.05);
+    }
+  }
+
+  reaction(type) {
+    if (type === "splash_water") {
+      this.noise("bandpass", 900, 2000, 0.18, 0.04);
+      this.tone(380, 0.09, "sine", 0.025, 680);
+    } else if (type === "transmute_oil") {
+      this.noise("lowpass", 650, 220, 0.2, 0.04);
+      this.tone(190, 0.12, "sine", 0.03, 300);
+    } else if (type === "ignite_pool") {
+      this.noise("lowpass", 1400, 250, 0.28, 0.05);
+      this.tone(130, 0.22, "sawtooth", 0.035, 55);
+    } else if (type === "shock_pool") {
+      this.tone(960, 0.12, "sawtooth", 0.035, 260);
+      this.noise("highpass", 3000, null, 0.1, 0.04);
+    } else if (type === "overload") {
+      this.tone(150, 0.32, "sine", 0.06, 40);
+      this.noise("bandpass", 1100, 180, 0.28, 0.055);
+    } else if (type === "steam") {
+      this.noise("highpass", 2800, null, 0.12, 0.02);
+    }
+  }
+
+  bind(bus, shakeFn) {
+    if (!bus) return;
+    bus.on(EVENTS.ON_HIT, p => {
+      this.tone(p.isChain ? 330 : 185 + Math.random() * 55, 0.045, p.isChain ? "sawtooth" : "triangle", 0.02);
+      if (p.isChain) shakeFn?.(0.07, 2.5);
+    });
+    bus.on(EVENTS.ON_KILL, () => this.playKillChime(0));
+    bus.on(EVENTS.ON_HARVEST, () => this.tone(560, 0.08, "sine", 0.035));
+    bus.on(EVENTS.ON_ALLY_CAST, () => this.tone(640, 0.09, "triangle", 0.03));
+    bus.on(EVENTS.ON_CRAFT, () => this.tone(740, 0.11, "sine", 0.04));
+    bus.on("ELEM_REACTION", p => this.reaction(p.type));
+  }
+}
+
+export const audio = new AudioEngine();
+
+export const playTone = (...args) => audio.playTone(...args);
+export const playKillChime = (...args) => audio.playKillChime(...args);
+export const playBeaconChime = (...args) => audio.playBeaconChime(...args);
+export const playMergeFanfare = (...args) => audio.playMergeFanfare(...args);
+export const playLootBeam = (...args) => audio.playLootBeam(...args);
+export const playTapChest = (...args) => audio.playTapChest(...args);
+export const playVaal = (...args) => audio.playVaal(...args);
+export const playPiggyBreak = (...args) => audio.playPiggyBreak(...args);
+export const noiseBurst = (...args) => audio.noiseBurst(...args);
+export const setMuted = (muted) => audio.setMuted(muted);

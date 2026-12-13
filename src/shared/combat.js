@@ -8,18 +8,21 @@ import {
   SPELL_GEMS,
   TRAITS,
   UNION_EVOLUTIONS,
+  WEAPON_DEFS,
   WILD_POOL,
   compileCombatStats,
   createEgg,
-  createRng,
   generateGearItem,
   generateSocketedRelic,
   getCreatureAllTraits,
-  getUnitElement
+  getUnitElement,
+  hashSeed
 } from "./data.js";
+import { mulberry32 } from "./rng.js";
 
 export class FloorGridSystem {
-  constructor(width = 720, height = 500, cellSize = 8) {
+  constructor(width = 720, height = 500, cellSize = 8, rng = mulberry32(1337)) {
+    this.rng = rng;
     this.width = width;
     this.height = height;
     this.cellSize = cellSize;
@@ -83,7 +86,7 @@ export class FloorGridSystem {
               this.material[i] = "none";
               this.burnTimer[i] = 0;
               this.scorch[i] = 0.5;
-              if (bus && Math.random() < 0.14) bus.emit("ELEM_REACTION", { type: "steam", x: x + wx, y: y + wy });
+              if (bus && this.rng() < 0.14) bus.emit("ELEM_REACTION", { type: "steam", x: x + wx, y: y + wy });
             } else {
               this.material[i] = "water";
               this.wetness[i] = 1.0;
@@ -279,13 +282,13 @@ export class FloorGridSystem {
             ni < total &&
             Math.abs((ni % this.cols) - gx) <= 1 &&
             this.material[ni] === "water" &&
-            Math.random() < dt * 3.5
+            this.rng() < dt * 3.5
           ) {
             this.material[i] = "none";
             this.burnTimer[i] = 0;
             this.scorch[i] = 0.6;
             ext = true;
-            if (bus && Math.random() < 0.22) {
+            if (bus && this.rng() < 0.22) {
               bus.emit("ELEM_REACTION", {
                 type: "steam",
                 x: (gx + 0.5) * this.cellSize,
@@ -312,11 +315,11 @@ export class FloorGridSystem {
         for (let gx = 1; gx < this.cols - 1; gx++) {
           const i = this.idx(gx, gy);
           const mat = this.material[i];
-          if (mat === "water" && this.wetness[i] > 0.35 && Math.random() < 0.14) {
-            const ni = i + dirs[(Math.random() * 4) | 0];
+          if (mat === "water" && this.wetness[i] > 0.35 && this.rng() < 0.14) {
+            const ni = i + dirs[(this.rng() * 4) | 0];
             if (this.material[ni] === "none") nw.push({ ni, w: this.wetness[i] * 0.76 });
-          } else if (mat === "oil" && this.chainDelay[i] === 0 && Math.random() < 0.04) {
-            const ni = i + dirs[(Math.random() * 4) | 0];
+          } else if (mat === "oil" && this.chainDelay[i] === 0 && this.rng() < 0.04) {
+            const ni = i + dirs[(this.rng() * 4) | 0];
             if (this.material[ni] === "none") no.push(ni);
           }
         }
@@ -331,7 +334,8 @@ export class FloorGridSystem {
 }
 
 export class ReactionRules {
-  constructor() {
+  constructor(rng = mulberry32(1337)) {
+    this.rng = rng;
     this.constants = {
       normalFriction: 0.80,
       wetSlipFriction: 0.985,
@@ -398,8 +402,8 @@ export class ReactionRules {
         engine.particles.push({
           x: entity.pos.x,
           y: entity.pos.y,
-          vx: (Math.random() - 0.5) * 210,
-          vy: (Math.random() - 0.5) * 210,
+          vx: (this.rng() - 0.5) * 210,
+          vy: (this.rng() - 0.5) * 210,
           life: 0.35,
           color: "#facc15"
         });
@@ -464,8 +468,8 @@ export class ReactionRules {
 
     if (energized.length > 4) {
       for (let s = 0; s < Math.min(12, Math.floor(energized.length / 8)); s++) {
-        const a = energized[(Math.random() * energized.length) | 0];
-        const b = energized[(Math.random() * energized.length) | 0];
+        const a = energized[(this.rng() * energized.length) | 0];
+        const b = energized[(this.rng() * energized.length) | 0];
         if (Math.hypot(a.x - b.x, a.y - b.y) < 115) segs.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
       }
     }
@@ -491,10 +495,11 @@ export class SurvivorsCombatEngine {
     this.bus = bus;
     this.node = embarkNode;
     this.hooks = hooks;
+    this.rng = hooks.rng || mulberry32(hashSeed(String(embarkNode?.seed ?? "1337")));
     this.width = hooks.width || 720;
     this.height = hooks.height || 500;
-    this.floor = new FloorGridSystem(this.width, this.height, 8);
-    this.reactions = new ReactionRules();
+    this.floor = new FloorGridSystem(this.width, this.height, 8, this.rng);
+    this.reactions = new ReactionRules(this.rng);
     this.activeElemTool = "water";
     this.elemCooldowns = { water: 0, oil: 0, fire: 0, shock: 0 };
     this.elemMaxCooldowns = { water: 0.45, oil: 0.65, fire: 0.55, shock: 0.75 };
@@ -511,10 +516,17 @@ export class SurvivorsCombatEngine {
 
     this.run = {
       elapsed: 0,
+      wave: 1,
+      waveTimer: 0,
+      waveDuration: hooks.waveDuration || 24,
+      waveCleared: false,
+      gold: hooks.initialGold ?? 6,
       kills: 0,
       xp: 0,
       level: 1,
       nextLevelXp: 15,
+      shopWeapons: [],
+      appliedRelicIds: new Set(),
       magnetRadius: 95,
       splashBonus: 0,
       procChanceBonus: 0,
@@ -637,7 +649,7 @@ export class SurvivorsCombatEngine {
       this.floor.paintCircle(targetX, targetY, 54 * rMult, "water", this.bus);
       this.bus.emit("ELEM_REACTION", { type: "splash_water", x: targetX, y: targetY });
       for (let i = 0; i < 10; i++) {
-        this.particles.push({ x: targetX, y: targetY, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 120, life: 0.25, color: "#38bdf8" });
+        this.particles.push({ x: targetX, y: targetY, vx: (this.rng() - 0.5) * 120, vy: (this.rng() - 0.5) * 120, life: 0.25, color: "#38bdf8" });
       }
     } else if (tool === "oil") {
       if (this.floor.transmute(targetX, targetY, 58 * rMult, "water", "oil", this.bus) === 0) {
@@ -734,8 +746,8 @@ export class SurvivorsCombatEngine {
     this.fx.push({ kind: "RING", x: prey.pos.x, y: prey.pos.y, r: 34, life: 0.28, color: "#38bdf8" });
     this.fx.push({ kind: "TEXT", x: prey.pos.x, y: prey.pos.y - 16, text: "SNARED! +MUT EGG", life: 0.9, color: "#38bdf8" });
     this.hooks.onTone?.(860, 0.14, "sine", 0.04);
-    const tpl = prey.wildTpl || WILD_POOL[Math.floor(Math.random() * WILD_POOL.length)];
-    this.run.bankedEggs.push(createEgg(tpl, null, true));
+    const tpl = prey.wildTpl || WILD_POOL[Math.floor(this.rng() * WILD_POOL.length)];
+    this.run.bankedEggs.push(createEgg(tpl, null, true, this.rng));
     this.run.xp += 12;
     this.bus.log("log-cook", `[SNARE] Captured ${tpl.name} alive! Mutated Egg (2 Traits) banked!`);
     this.enemies = this.enemies.filter(e => e.hp > 0);
@@ -833,10 +845,34 @@ export class SurvivorsCombatEngine {
     this.bus.on("ELEM_REACTION", (data) => {
       if (data.type === "steam") {
         for (let i = 0; i < 6; i++) {
-          this.particles.push({ x: data.x, y: data.y, vx: (Math.random() - 0.5) * 65, vy: -20 - Math.random() * 55, life: 0.35, color: "#e2e8f0" });
+          this.particles.push({ x: data.x, y: data.y, vx: (this.rng() - 0.5) * 65, vy: -20 - this.rng() * 55, life: 0.35, color: "#e2e8f0" });
         }
       }
     });
+  }
+
+  syncShopLoadout(weapons = [], relics = []) {
+    this.run.shopWeapons = weapons.map(w => ({ ...w }));
+    for (const r of relics) {
+      if (!this.run.appliedRelicIds.has(r.id)) {
+        this.run.appliedRelicIds.add(r.id);
+        r.applyToCombat?.(this.run);
+      }
+    }
+  }
+
+  startNextWave() {
+    this.run.wave += 1;
+    this.run.waveTimer = 0;
+    this.run.waveCleared = false;
+    this.run.waveDuration = Math.min(36, 22 + this.run.wave * 3);
+    if (this.run.wave === 3 && !this.bossSpawned) {
+      this.bossSpawned = true;
+      this.spawnBoss(false);
+    } else if (this.run.wave > 3 && this.run.wave % 3 === 0 && !this.enemies.some(e => e.isBoss && e.hp > 0)) {
+      this.run.endlessCount++;
+      this.spawnBoss(true);
+    }
   }
 
   damageEnemy(enemy, dmg, source, isChain, label = null, colorOverride = null) {
@@ -849,8 +885,8 @@ export class SurvivorsCombatEngine {
       this.particles.push({
         x: enemy.pos.x,
         y: enemy.pos.y,
-        vx: (Math.random() - 0.5) * 90,
-        vy: (Math.random() - 0.5) * 90,
+        vx: (this.rng() - 0.5) * 90,
+        vy: (this.rng() - 0.5) * 90,
         life: 0.22,
         color: colorOverride || (isChain ? "#fb923c" : "#fff")
       });
@@ -903,12 +939,13 @@ export class SurvivorsCombatEngine {
 
     if (enemy.hp <= 0) {
       this.run.kills++;
+      this.run.gold += enemy.isBoss ? 12 : enemy.isElite ? 5 : 1;
       for (let i = 0; i < 6; i++) {
         this.particles.push({
           x: enemy.pos.x,
           y: enemy.pos.y,
-          vx: (Math.random() - 0.5) * 140,
-          vy: (Math.random() - 0.5) * 140,
+          vx: (this.rng() - 0.5) * 140,
+          vy: (this.rng() - 0.5) * 140,
           life: 0.3,
           color: enemy.isBoss ? "#ffd33d" : "#f85149"
         });
@@ -924,7 +961,7 @@ export class SurvivorsCombatEngine {
           x: Math.min(this.width - 60, Math.max(60, enemy.pos.x)),
           y: Math.min(this.height - 60, Math.max(60, enemy.pos.y))
         };
-        this.pickups.push({ kind: "GEAR", item: generateSocketedRelic(), pos: { x: enemy.pos.x + 12, y: enemy.pos.y } });
+        this.pickups.push({ kind: "GEAR", item: generateSocketedRelic(this.rng), pos: { x: enemy.pos.x + 12, y: enemy.pos.y } });
         const curTier = this.hooks.getUnlockedTier?.() ?? 1;
         if (this.node.tier >= curTier) {
           const nextTier = Math.min(10, this.node.tier + 1);
@@ -932,17 +969,17 @@ export class SurvivorsCombatEngine {
           this.bus.log("log-cook", `[UNLOCK] Overlord slain! Portal Open (+25% bonus) · Tier ${nextTier} unlocked!`);
         }
       } else if (enemy.isElite) {
-        this.pickups.push({ kind: "GEAR", item: generateGearItem("RELIC", true), pos: { x: enemy.pos.x + 6, y: enemy.pos.y } });
+        this.pickups.push({ kind: "GEAR", item: generateGearItem("RELIC", true, this.rng), pos: { x: enemy.pos.x + 6, y: enemy.pos.y } });
       } else if (enemy.isWild) {
         this.pickups.push({
           kind: "EGG",
-          egg: createEgg(enemy.wildTpl || WILD_POOL[Math.floor(Math.random() * WILD_POOL.length)]),
+          egg: createEgg(enemy.wildTpl || WILD_POOL[Math.floor(this.rng() * WILD_POOL.length)], null, false, this.rng),
           pos: { ...enemy.pos }
         });
-      } else if (Math.random() < 0.34) {
+      } else if (this.rng() < 0.34) {
         this.pickups.push({
           kind: "CROP",
-          itemId: Math.random() < 0.55 ? this.node.biasDrop : "monster_compost",
+          itemId: this.rng() < 0.55 ? this.node.biasDrop : "monster_compost",
           val: 1,
           pos: { x: enemy.pos.x + 6, y: enemy.pos.y }
         });
@@ -956,9 +993,9 @@ export class SurvivorsCombatEngine {
       : [];
     const pool = DRAFT_UPGRADES.map(u => ({ u, weight: u.reqTag && this.run.activeTags.has(u.reqTag) ? 3 : 1 }));
     const picked = [];
-    if (availUnions.length && Math.random() < 0.75) picked.push({ ...availUnions[0], isUnion: true });
+    if (availUnions.length && this.rng() < 0.75) picked.push({ ...availUnions[0], isUnion: true });
     while (picked.length < 3 && pool.length) {
-      let r = Math.random() * pool.reduce((s, p) => s + p.weight, 0);
+      let r = this.rng() * pool.reduce((s, p) => s + p.weight, 0);
       const idx = pool.findIndex(p => (r -= p.weight) <= 0);
       picked.push(pool.splice(Math.max(0, idx), 1)[0].u);
     }
@@ -966,8 +1003,9 @@ export class SurvivorsCombatEngine {
   }
 
   update(dt, input, aimPos, manualFire) {
-    if (this.run.pendingDraft) return;
+    if (this.run.pendingDraft || this.run.waveCleared) return;
     this.run.elapsed += dt;
+    this.run.waveTimer += dt;
     this.floor.step(dt, this.bus);
     for (const k of Object.keys(this.elemCooldowns)) {
       if (this.elemCooldowns[k] > 0) this.elemCooldowns[k] = Math.max(0, this.elemCooldowns[k] - dt);
@@ -1016,8 +1054,8 @@ export class SurvivorsCombatEngine {
 
     if (this.run.elapsed >= this.nextShrineAt && this.shrines.length < 2) {
       this.nextShrineAt += 24;
-      const tpl = SHRINE_TYPES[Math.floor(Math.random() * SHRINE_TYPES.length)];
-      this.shrines.push({ ...tpl, pos: { x: 100 + Math.random() * 520, y: 80 + Math.random() * 340 }, radius: 34, progress: 0 });
+      const tpl = SHRINE_TYPES[Math.floor(this.rng() * SHRINE_TYPES.length)];
+      this.shrines.push({ ...tpl, pos: { x: 100 + this.rng() * 520, y: 80 + this.rng() * 340 }, radius: 34, progress: 0 });
       this.bus.log("log-trait", `[SHRINE] ${tpl.name} appeared! Stand inside ring for 2.5s.`);
     }
 
@@ -1040,7 +1078,7 @@ export class SurvivorsCombatEngine {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.enemies.length < 48) {
       this.spawnTimer = Math.max(0.24, 0.85 - this.run.elapsed * 0.01);
-      const a = Math.random() * Math.PI * 2;
+      const a = this.rng() * Math.PI * 2;
       const hp = Math.round((20 + this.run.elapsed * 0.6) * this.node.enemyHpMult);
       this.enemies.push({
         pos: { x: p.pos.x + Math.cos(a) * 330, y: p.pos.y + Math.sin(a) * 250 },
@@ -1065,7 +1103,7 @@ export class SurvivorsCombatEngine {
 
     if (this.run.elapsed >= this.nextEliteAt) {
       this.nextEliteAt += 24;
-      const a = Math.random() * Math.PI * 2;
+      const a = this.rng() * Math.PI * 2;
       const hp = Math.round((115 + this.run.elapsed * 3.0) * this.node.enemyHpMult);
       const elite = {
         pos: { x: p.pos.x + Math.cos(a) * 310, y: p.pos.y + Math.sin(a) * 230 },
@@ -1088,8 +1126,7 @@ export class SurvivorsCombatEngine {
         facing: 1,
         enemyTraits: []
       };
-      const rng = createRng(`${this.node.seed}_${Math.round(this.run.elapsed)}`);
-      elite.enemyTraits.push(ENEMY_TRAITS[Math.floor(rng() * ENEMY_TRAITS.length)]);
+      elite.enemyTraits.push(ENEMY_TRAITS[Math.floor(this.rng() * ENEMY_TRAITS.length)]);
       elite.enemyTraits.forEach(t => t.onSpawn?.(elite));
       this.enemies.push(elite);
       this.bus.log("log-cap", `[ELITE] Warden (${elite.enemyTraits.map(t => t.label).join(",")}) spawned!`);
@@ -1097,9 +1134,9 @@ export class SurvivorsCombatEngine {
 
     if (this.run.elapsed >= this.nextWildAt) {
       this.nextWildAt += 16;
-      const a = Math.random() * Math.PI * 2;
+      const a = this.rng() * Math.PI * 2;
       const hp = Math.round(54 * this.node.enemyHpMult);
-      const tpl = WILD_POOL[Math.floor(Math.random() * WILD_POOL.length)];
+      const tpl = WILD_POOL[Math.floor(this.rng() * WILD_POOL.length)];
       this.enemies.push({
         pos: { x: p.pos.x + Math.cos(a) * 270, y: p.pos.y + Math.sin(a) * 190 },
         vx: 0,
@@ -1257,6 +1294,47 @@ export class SurvivorsCombatEngine {
       }
     });
 
+    // Fire synced shop.js weapons (1★/2★/3★ elemental modules)
+    for (const w of this.run.shopWeapons) {
+      const def = WEAPON_DEFS[w.id];
+      if (!def) continue;
+      w.cdTimer = (w.cdTimer || 0) - dt * this.run.allyFireRateMult;
+      if (w.cdTimer <= 0) {
+        const target = this.enemies
+          .filter(e => e.hp > 0)
+          .sort((a, b) => Math.hypot(a.pos.x - p.pos.x, a.pos.y - p.pos.y) - Math.hypot(b.pos.x - p.pos.x, b.pos.y - p.pos.y))[0];
+        if (target && Math.hypot(target.pos.x - p.pos.x, target.pos.y - p.pos.y) < 380) {
+          const tierMult = Math.pow(2.15, (w.tier || 1) - 1);
+          const ang = Math.atan2(target.pos.y - p.pos.y, target.pos.x - p.pos.x);
+          const leader = mount || p.allies[0];
+          if (def.element === "LIGHTNING") {
+            this.reactions.resolveElectricCast(target.pos.x, target.pos.y, this.floor, this.enemies, this.run, this.bus, this);
+            this.bus.emit("APPLY_DAMAGE", { source: leader, target, amount: Math.round(def.dmg * tierMult), element: "LIGHTNING" });
+          } else {
+            this.spawnProjectile({
+              source: leader,
+              pos: { ...p.pos },
+              vx: Math.cos(ang) * 410,
+              vy: Math.sin(ang) * 410,
+              dmg: Math.round(def.dmg * tierMult),
+              fireBonus: 0,
+              pierceLeft: def.pierce || 0,
+              life: 1.35,
+              color: def.color,
+              shape: def.element === "FIRE" ? "ARROW_FIRE" : "ORB",
+              element: def.element,
+              shopPaintMat: def.element === "OIL" ? "oil" : def.element === "WATER" ? "water" : null,
+              shopSplash: def.splashRadius || 0,
+              shopChill: Boolean(def.chill)
+            });
+          }
+          w.cdTimer = def.cd / (1 + ((w.tier || 1) - 1) * 0.15);
+        } else {
+          w.cdTimer = 0.2;
+        }
+      }
+    }
+
     for (const pr of this.projectiles) {
       pr.life -= dt;
       pr.pos.x += pr.vx * dt;
@@ -1265,7 +1343,7 @@ export class SurvivorsCombatEngine {
         pr.life = 0;
         continue;
       }
-      if (Math.random() < 0.45) this.particles.push({ x: pr.pos.x, y: pr.pos.y, vx: 0, vy: 0, life: 0.12, color: pr.color });
+      if (this.rng() < 0.45) this.particles.push({ x: pr.pos.x, y: pr.pos.y, vx: 0, vy: 0, life: 0.12, color: pr.color });
 
       const fCell = this.floor.sampleAt(pr.pos.x, pr.pos.y);
       const hopDelay = Math.max(0.02, 0.042 / (1 + this.run.igniteSpeedMult));
@@ -1293,12 +1371,23 @@ export class SurvivorsCombatEngine {
             source: pr.source,
             target: e,
             amount: Math.round(pr.dmg * (1 + pr.fireBonus)),
-            element: pr.element === "PHYSICAL" ? "FIRE" : pr.element
+            element: pr.element === "PHYSICAL" ? "FIRE" : pr.element === "OIL" ? "DOT" : pr.element,
+            splashRadius: pr.shopSplash || 0
           });
           const kForce = e.isSlipping ? 175 : 65;
           const pSpd = Math.hypot(pr.vx, pr.vy) || 1;
           e.vx = (e.vx || 0) + (pr.vx / pSpd) * kForce;
           e.vy = (e.vy || 0) + (pr.vy / pSpd) * kForce;
+
+          if (pr.shopPaintMat === "oil") {
+            if (this.floor.transmute(e.pos.x, e.pos.y, 44 * this.run.floorRadiusMult, "water", "oil", this.bus) === 0) {
+              this.floor.paintCircle(e.pos.x, e.pos.y, 34 * this.run.floorRadiusMult, "oil", this.bus);
+            }
+          } else if (pr.shopPaintMat === "water") {
+            this.floor.paintCircle(e.pos.x, e.pos.y, 34 * this.run.floorRadiusMult, "water", this.bus);
+            e.wetTimer = Math.max(e.wetTimer || 0, 1.6);
+          }
+          if (pr.shopChill) e.chillTimer = Math.max(e.chillTimer || 0, 2.0);
 
           if (pr.element === "FIRE" || pr.isFireArrow) {
             e.burnTimer = Math.max(e.burnTimer || 0, 2.3);
@@ -1311,7 +1400,7 @@ export class SurvivorsCombatEngine {
             }
           } else if (pr.element === "WATER") {
             e.wetTimer = Math.max(e.wetTimer || 0, 1.6);
-            if (Math.random() < 0.35) this.floor.paintCircle(e.pos.x, e.pos.y, 18, "water", this.bus);
+            if (this.rng() < 0.35) this.floor.paintCircle(e.pos.x, e.pos.y, 18, "water", this.bus);
           }
 
           if (pr.pierceLeft > 0) pr.pierceLeft--;
@@ -1444,6 +1533,13 @@ export class SurvivorsCombatEngine {
 
     if (this.run.portalPos && Math.hypot(p.pos.x - this.run.portalPos.x, p.pos.y - this.run.portalPos.y) <= p.radius + 22) {
       this.run.extractedViaPortal = true;
+    }
+
+    const activeBoss = this.enemies.some(e => e.isBoss && e.hp > 0);
+    if (this.run.waveTimer >= this.run.waveDuration && !activeBoss && !this.run.extractedViaPortal) {
+      this.run.waveCleared = true;
+      this.run.gold += 5 + this.run.wave * 2;
+      this.bus.log("log-cook", `[WAVE ${this.run.wave}] Cleared! Intermission Shop ready.`);
     }
   }
 }

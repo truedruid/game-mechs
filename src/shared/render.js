@@ -801,18 +801,22 @@ export function drawRealm(ctx, { combat, animTime, hoverPos, manualAimMode, mous
   }
 
   ctx.fillStyle = "rgba(9,12,16,0.78)";
-  ctx.fillRect(8, 8, 490, 22);
+  ctx.fillRect(8, 8, 560, 22);
   ctx.font = "bold 11px monospace";
   ctx.fillStyle = p.dashCd <= 0 ? "#38bdf8" : "#64748b";
-  ctx.fillText(p.dashCd <= 0 ? "DASH[SHIFT]" : `DASH:${p.dashCd.toFixed(1)}s`, 14, 23);
+  ctx.fillText(p.dashCd <= 0 ? "DASH[SPACE]" : `DASH:${p.dashCd.toFixed(1)}s`, 14, 23);
   ctx.fillStyle = p.burstCd <= 0 ? "#ffd33d" : "#64748b";
-  ctx.fillText(p.burstCd <= 0 ? "BURST[SPACE]" : `BURST:${p.burstCd.toFixed(1)}s`, 110, 23);
+  ctx.fillText(p.burstCd <= 0 ? "BURST[Q]" : `BURST:${p.burstCd.toFixed(1)}s`, 104, 23);
   ctx.fillStyle = p.snareCd <= 0 ? "#4ade80" : "#64748b";
-  ctx.fillText(p.snareCd <= 0 ? "SNARE[E]" : `SNARE:${p.snareCd.toFixed(1)}s`, 214, 23);
+  ctx.fillText(p.snareCd <= 0 ? "SNARE[E]" : `SNARE:${p.snareCd.toFixed(1)}s`, 184, 23);
 
   const eCd = combat.elemCooldowns[combat.activeElemTool] || 0;
   ctx.fillStyle = eCd <= 0 ? "#e879f9" : "#64748b";
-  ctx.fillText(eCd <= 0 ? `ELEM:${combat.activeElemTool.toUpperCase()}[Q/RMB]` : `ELEM:${eCd.toFixed(1)}s`, 304, 23);
+  ctx.fillText(eCd <= 0 ? `ELEM:${combat.activeElemTool.toUpperCase()}[1-4/RMB]` : `ELEM:${eCd.toFixed(1)}s`, 262, 23);
+
+  const waveRem = Math.max(0, Math.ceil((combat.run.waveDuration || 24) - (combat.run.waveTimer || 0)));
+  ctx.fillStyle = "#fde047";
+  ctx.fillText(`W${combat.run.wave || 1}:${waveRem}s`, 470, 23);
 
   ctx.fillStyle = "rgba(0,0,0,0.5)";
   ctx.fillRect(0, 491, 720, 9);
