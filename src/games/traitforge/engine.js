@@ -206,6 +206,8 @@ export class TraitForgeEngine {
     this.turnTraitCounts = {};
     this.manaGainedFromPrismTurn = false;
     this._tempestManaRefundedTurn = false;
+    this.lastCascadeDmg = 0;
+    this.lastCascadeReactions = 0;
 
     this._bindReactionBridge();
     this.startBattle(1, 1);
@@ -217,7 +219,7 @@ export class TraitForgeEngine {
 
   _scheduleTimeout(fn, ms) {
     if (this.destroyed) return null;
-    const id = window.setTimeout(() => {
+    const id = globalThis.setTimeout(() => {
       this._timers.delete(id);
       if (!this.destroyed) fn();
     }, ms);
@@ -227,10 +229,10 @@ export class TraitForgeEngine {
 
   destroy() {
     this.destroyed = true;
-    for (const id of this._timers) window.clearTimeout(id);
+    for (const id of this._timers) globalThis.clearTimeout(id);
     this._timers.clear();
     if (this.forgeGame._comboTimer) {
-      clearTimeout(this.forgeGame._comboTimer);
+      globalThis.clearTimeout(this.forgeGame._comboTimer);
       this.forgeGame._comboTimer = null;
     }
     this.simBus.clearAll();
@@ -879,7 +881,7 @@ export class TraitForgeEngine {
       this.playCard(cardUid, null);
     } else {
       this.selectedCardUid = this.selectedCardUid === cardUid ? null : cardUid;
-      audio.tone(420, 0.04, "sine", 0.02);
+      audio.playCardSelect();
       this.hooks.onUpdate?.();
     }
   }
@@ -928,6 +930,9 @@ export class TraitForgeEngine {
     this.selectedCardUid = null;
     this.isResolving = true;
     this.chainCount = 0;
+    this.lastCascadeDmg = 0;
+    this.lastCascadeReactions = 0;
+    audio.playCardCast("CAPTURE");
 
     const steps = [];
     const ctx = { steps, chainCount: 0, targetCoord: { col: target.col, row: target.row }, card: null, info: null };
@@ -979,6 +984,10 @@ export class TraitForgeEngine {
 
     this.isResolving = true;
     this.chainCount = 0;
+    this.lastCascadeDmg = 0;
+    this.lastCascadeReactions = 0;
+    const castElem = card.kind === "SUMMON" ? "ARCANE" : (CARD_DEFS[card.defId]?.element || card.kind);
+    audio.playCardCast(castElem);
 
     // Build deterministic stepped trigger queue
     const steps = [];
@@ -1018,6 +1027,9 @@ export class TraitForgeEngine {
       const step = steps[i++];
       this.chainCount = step.chainIndex || this.chainCount;
       if (this.chainCount > this.bestChain) this.bestChain = this.chainCount;
+      if (step.dmg) this.lastCascadeDmg += step.dmg;
+      if (step.kind === "TILE_REACT") this.lastCascadeReactions += 1;
+
       if (step.kind === "MILESTONE") {
         audio.playChainTick(this.chainCount);
         audio.playMergeFanfare(step.chainIndex >= 12 ? 6 : 4, step.chainIndex);
@@ -1027,9 +1039,12 @@ export class TraitForgeEngine {
         audio.tone(110, 0.14, "sawtooth", 0.06, 48);
         if (!step.shake) this.hooks.onShake?.(5);
       } else if (step.kind === "COLLIDE") {
-        audio.tone(140, 0.12, "triangle", 0.08, 52);
+        audio.playHitImpact(true);
       } else {
         audio.playChainTick(Math.max(1, this.chainCount));
+        if (step.dmg >= 12 || step.title === "OVERLOAD!") {
+          audio.playHitImpact(step.dmg >= 20 || step.title === "OVERLOAD!");
+        }
       }
       if (step.shake) this.hooks.onShake?.(step.shake);
       if (step.flash) this.hooks.onFlash?.(step.flash, 0.28);
@@ -1047,6 +1062,14 @@ export class TraitForgeEngine {
   _pushStep(ctx, step) {
     ctx.chainCount++;
     step.chainIndex = ctx.chainCount;
+    if (ctx._pendingStepDmg > 0 && step.dmg === undefined) {
+      step.dmg = ctx._pendingStepDmg;
+      ctx._pendingStepDmg = 0;
+    }
+    if (!step.element && ctx._pendingElement) {
+      step.element = ctx._pendingElement;
+      ctx._pendingElement = null;
+    }
     ctx.steps.push(step);
 
     // Chain Escalation Milestones: reward players for building huge Siralim cascades!
@@ -1602,6 +1625,10 @@ export class TraitForgeEngine {
     }
     enemy.hp = Math.max(0, enemy.hp - dmg);
     const totalShown = dmg + blocked;
+    if (ctx && totalShown > 0) {
+      ctx._pendingStepDmg = (ctx._pendingStepDmg || 0) + totalShown;
+      ctx._pendingElement = element;
+    }
 
     // Boss Phase 2 Enrage at 50% HP!
     if (enemy.isBoss && !enemy.phase2 && enemy.hp > 0 && enemy.hp <= enemy.maxHp * 0.5) {
@@ -2033,6 +2060,7 @@ export class TraitForgeEngine {
 
     const alive = this.getAliveEnemies();
     if (alive.length === 0) {
+      audio.playWaveFinale(this.battleNum === 4);
       if (this.hooks.onWaveClearFinale) {
         this.isResolving = true;
         this.hooks.onWaveClearFinale(this.battleNum === 4);

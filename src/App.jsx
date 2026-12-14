@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { mount as mountElementalBreeders } from "./games/elemental-breeders/index.js";
 import { mount as mountTraitForge } from "./games/traitforge/index.js";
+import { mount as mountTraitForgeAbyss } from "./games/traitforge-abyss/index.js";
 import { mount as mountVaalPit } from "./games/vaalpit/index.js";
 import { mount as mountForgeDefense } from "./games/forge-defense/index.js";
 
 const GAMES = [
   { id: "traitforge", label: "TraitForge", badge: "LIVE", mount: mountTraitForge },
+  { id: "traitforge-abyss", label: "TraitForge: Abyss", badge: "LIVE", mount: mountTraitForgeAbyss },
   { id: "elemental-breeders", label: "Elemental Breeders", badge: "LIVE", mount: mountElementalBreeders },
   { id: "vaalpit", label: "VaalPit", badge: "STUB", mount: mountVaalPit },
   { id: "forge-defense", label: "Forge Defense", badge: "STUB", mount: mountForgeDefense }

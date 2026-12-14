@@ -170,8 +170,8 @@ const STYLES = `
   }
   .tf-party-slot.pulsing {
     border-color: #fde047;
-    box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
-    transform: scale(1.02);
+    box-shadow: 0 0 22px rgba(250, 204, 21, 0.72), inset 0 0 12px rgba(250, 204, 21, 0.22);
+    transform: translateX(12px) scale(1.04);
   }
   .tf-party-slot.drop-ready {
     border-color: #38bdf8;
@@ -224,11 +224,19 @@ const STYLES = `
     border-radius: 10px;
     overflow: hidden;
     box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.72);
-    transition: border-color 220ms, box-shadow 220ms;
+    transition: border-color 180ms, box-shadow 180ms, transform 90ms ease-out, filter 90ms ease-out;
   }
   .tf-arena-wrap.flash-surge {
     border-color: #38bdf8;
     box-shadow: inset 0 0 48px rgba(56, 189, 248, 0.25), 0 0 22px rgba(250, 204, 21, 0.22);
+  }
+  .tf-arena-wrap.cast-ready {
+    border-color: rgba(250, 204, 21, 0.68);
+    box-shadow: inset 0 0 42px rgba(250, 204, 21, 0.12), 0 0 18px rgba(250, 204, 21, 0.18);
+  }
+  .tf-arena-wrap.impact-kick {
+    transform: scale(1.014);
+    filter: contrast(1.24) brightness(1.16) saturate(1.15);
   }
   .tf-arena-canvas {
     position: absolute;
@@ -345,6 +353,30 @@ const STYLES = `
     0%, 100% { box-shadow: 0 0 12px rgba(239, 68, 68, 0.32); }
     50% { box-shadow: 0 0 22px rgba(239, 68, 68, 0.68); }
   }
+  @keyframes tfSnarePulse {
+    0%, 100% { box-shadow: 0 0 10px rgba(45, 212, 191, 0.35); }
+    50% { box-shadow: 0 0 20px rgba(45, 212, 191, 0.78), inset 0 0 10px rgba(45, 212, 191, 0.2); }
+  }
+  @keyframes tfPreviewFlow {
+    to { stroke-dashoffset: -28; }
+  }
+  .tf-preview-arc {
+    stroke-dasharray: 8 6;
+    animation: tfPreviewFlow 0.55s linear infinite;
+  }
+  .tf-tile-badge.intent-atk {
+    background: rgba(69, 10, 10, 0.88);
+    border-color: rgba(248, 113, 113, 0.75);
+    color: #fecaca !important;
+  }
+  @keyframes tfEndPulse {
+    0%, 100% { box-shadow: 0 0 8px rgba(245, 158, 11, 0.35); }
+    50% { box-shadow: 0 0 18px rgba(251, 191, 36, 0.8); }
+  }
+  .tf-btn.ready-end {
+    border-color: #fbbf24;
+    animation: tfEndPulse 1.3s ease-in-out infinite;
+  }
   .tf-enemy-card {
     background: rgba(11, 16, 28, 0.88);
     border: 1px solid #334566;
@@ -366,7 +398,7 @@ const STYLES = `
   }
   .tf-enemy-card.snareable {
     border-color: #2dd4bf;
-    box-shadow: 0 0 10px rgba(45, 212, 191, 0.35);
+    animation: tfSnarePulse 1.2s ease-in-out infinite;
   }
   .tf-enemy-card.hit {
     animation: tfHitShake 220ms ease-out;
@@ -468,7 +500,7 @@ const STYLES = `
     display: flex;
     gap: 8px;
     overflow-x: auto;
-    padding-bottom: 4px;
+    padding: 8px 6px 6px;
   }
   .tf-card {
     position: relative;
@@ -487,6 +519,11 @@ const STYLES = `
     text-align: left;
     color: #e2e8f0;
     transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), border-color 120ms, box-shadow 120ms;
+  }
+  @media (min-width: 820px) {
+    .tf-card {
+      transform: rotate(var(--fan-rot, 0deg)) translateY(var(--fan-y, 0px));
+    }
   }
   .tf-card.foil::after {
     content: "";
@@ -517,6 +554,9 @@ const STYLES = `
   @media (prefers-reduced-motion: reduce) {
     .tf-enemy-card.hit,
     .tf-enemy-card.phase2,
+    .tf-enemy-card.snareable,
+    .tf-preview-arc,
+    .tf-btn.ready-end,
     .tf-chain-banner.tier-gold,
     .tf-chain-banner.tier-prismatic,
     .tf-chain-num.tick,
@@ -680,8 +720,10 @@ export class TraitForgeUI {
     this.packSpotlight = null;
     this._prevHpMap = new Map();
     this._ambientVfx = [];
+    this.arenaKick = false;
     this._pulseTimer = null;
     this._hitTimer = null;
+    this._kickTimer = null;
     this._beamTimer = null;
     this._calloutTimer = null;
     this._copyTimer = null;
@@ -842,10 +884,49 @@ export class TraitForgeUI {
         const partyPt = centerOf(partyEl, rootRect.width * 0.16, rootRect.height * 0.38);
 
         const fxPt = step.col !== undefined ? tilePt : partyPt;
-        this.fx.spawnFloatText(fxPt.x, fxPt.y - 8, `${step.title}`, step.color || "#fde047");
+        this.fx.spawnFloatText(fxPt.x, fxPt.y - 8, `${step.title}`, step.color || "#fde047", { scale: 1.12 });
+        if (step.dmg > 0) {
+          this.fx.spawnFloatText(
+            fxPt.x,
+            fxPt.y - 24,
+            `-${step.dmg}`,
+            step.dmg >= 20 ? "#fde047" : "#ffffff",
+            { scale: step.dmg >= 20 ? 1.38 : 1.16, vy: -1.7 }
+          );
+        }
         if (step.detail) {
           const shortDetail = step.detail.length > 26 ? step.detail.slice(0, 26) + "…" : step.detail;
           this.fx.spawnFloatText(fxPt.x, fxPt.y + 12, shortDetail, "#e2e8f0");
+        }
+
+        const isHeavyImpact =
+          (step.dmg || 0) >= 14 ||
+          step.kind === "COLLIDE" ||
+          step.kind === "MILESTONE" ||
+          step.kind === "BOSS" ||
+          step.title === "OVERLOAD!" ||
+          step.title === "INFERNO CHAIN!";
+        if (isHeavyImpact) {
+          this.arenaKick = true;
+          window.clearTimeout(this._kickTimer);
+          this._kickTimer = window.setTimeout(() => {
+            if (!this.destroyed) {
+              this.arenaKick = false;
+              const wrap = this.root.querySelector(".tf-arena-wrap");
+              if (wrap) wrap.classList.remove("impact-kick");
+            }
+          }, 115);
+        }
+
+        if (partyEl && tileEl) {
+          this.fx.spawnDirectionalBurst(
+            partyPt.x,
+            partyPt.y,
+            tilePt.x,
+            tilePt.y,
+            step.color || "#fde047",
+            (step.dmg || 0) >= 16 ? 14 : 8
+          );
         }
 
         // Burst sparks at exact impact site
@@ -875,7 +956,9 @@ export class TraitForgeUI {
                 y1: partyPt.y,
                 x2: tp.x,
                 y2: tp.y,
-                color: step.color || "#38bdf8"
+                color: step.color || "#38bdf8",
+                element: step.element || null,
+                kind: step.kind || null
               });
             }
           }
@@ -886,7 +969,9 @@ export class TraitForgeUI {
             y1: isEnemyAtk ? tilePt.y : partyPt.y,
             x2: isEnemyAtk ? partyPt.x : tilePt.x,
             y2: isEnemyAtk ? partyPt.y : tilePt.y,
-            color: step.color || "#fde047"
+            color: step.color || "#fde047",
+            element: step.element || null,
+            kind: step.kind || null
           });
         }
 
@@ -1025,6 +1110,48 @@ export class TraitForgeUI {
         }
       }
     }
+
+    // Cross-tile electrified water circuit micro-arcs (zero RNG calls)
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let gy = 0; gy < floor.rows; gy++) {
+      for (let gx = 0; gx < floor.cols; gx++) {
+        const i = floor.idx(gx, gy);
+        if (floor.shockTimer[i] <= 0) continue;
+        if (((gx * 5 + gy * 3 + Math.floor(now * 0.025)) % 4) !== 0) continue;
+        const cx = (gx + 0.5) * cw;
+        const cy = (gy + 0.5) * ch;
+        const neighbors = [];
+        if (gx + 1 < floor.cols && floor.shockTimer[floor.idx(gx + 1, gy)] > 0) {
+          neighbors.push([(gx + 1.5) * cw, cy]);
+        }
+        if (gy + 1 < floor.rows && floor.shockTimer[floor.idx(gx, gy + 1)] > 0) {
+          neighbors.push([cx, (gy + 1.5) * ch]);
+        }
+        for (const [nx, ny] of neighbors) {
+          const jx = (nx - cx === 0 ? Math.sin(now * 0.06 + gx + gy) * 5 : 0);
+          const jy = (ny - cy === 0 ? Math.cos(now * 0.06 + gx * 2 + gy) * 5 : 0);
+          const mx = (cx + nx) * 0.5 + jx;
+          const my = (cy + ny) * 0.5 + jy;
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(mx, my);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+
+          ctx.strokeStyle = "rgba(240, 249, 255, 0.9)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(mx, my);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
 
     // Ambient forge floor glow & subtle radial depth
     const bgGrad = ctx.createRadialGradient(
@@ -1185,6 +1312,7 @@ export class TraitForgeUI {
     window.removeEventListener("keydown", this._onKeyDown);
     window.clearTimeout(this._pulseTimer);
     window.clearTimeout(this._hitTimer);
+    window.clearTimeout(this._kickTimer);
     window.clearTimeout(this._beamTimer);
     window.clearTimeout(this._calloutTimer);
     window.clearTimeout(this._copyTimer);
@@ -1196,6 +1324,25 @@ export class TraitForgeUI {
     this._packTimers = [];
     this.fx.destroy();
     this.container.innerHTML = "";
+  }
+
+  _buildLightningPath(x1, y1, x2, y2, seed = 0) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const segs = 5;
+    let d = `M ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    for (let s = 1; s < segs; s++) {
+      const t = s / segs;
+      const jitter = Math.sin(seed * 2.1 + s * 4.3 + this._chainTickKey * 1.7) * Math.min(22, len * 0.12);
+      const px = x1 + dx * t + nx * jitter;
+      const py = y1 + dy * t + ny * jitter;
+      d += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+    }
+    d += ` L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    return d;
   }
 
   _setHover(text) {
@@ -1263,7 +1410,25 @@ export class TraitForgeUI {
               <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
           </defs>
-          ${this.activeBeams.map((b) => {
+          ${this.activeBeams.map((b, bIdx) => {
+            if (b.element === "LIGHTNING" || b.kind === "TILE_REACT") {
+              const boltD = this._buildLightningPath(b.x1, b.y1, b.x2, b.y2, bIdx + 1);
+              const boltColor = b.element === "LIGHTNING" ? "#38bdf8" : (b.color || "#e879f9");
+              return `
+                <path d="${boltD}" fill="none" stroke="${boltColor}" stroke-width="6.5" stroke-opacity="0.78" filter="url(#tf-glow)" stroke-linejoin="round" stroke-linecap="round" />
+                <path d="${boltD}" fill="none" stroke="#f0f9ff" stroke-width="2.2" stroke-opacity="0.98" stroke-linejoin="round" stroke-linecap="round" />
+                <circle cx="${b.x2}" cy="${b.y2}" r="7" fill="${boltColor}" />
+              `;
+            }
+            if (b.kind === "CAPTURE") {
+              const pathD = `M ${b.x1} ${b.y1} Q ${(b.x1 + b.x2) / 2} ${Math.min(b.y1, b.y2) - 46} ${b.x2} ${b.y2}`;
+              return `
+                <path d="${pathD}" fill="none" stroke="#2dd4bf" stroke-width="5" stroke-opacity="0.75" filter="url(#tf-glow)" stroke-linecap="round" />
+                <path d="${pathD}" fill="none" stroke="#f0fdfa" stroke-width="2" stroke-dasharray="6 4" stroke-linecap="round" />
+                <circle cx="${b.x2}" cy="${b.y2}" r="14" fill="none" stroke="#2dd4bf" stroke-width="2.2" />
+                <circle cx="${b.x2}" cy="${b.y2}" r="6" fill="#5eead4" />
+              `;
+            }
             const pathD = `M ${b.x1} ${b.y1} Q ${(b.x1 + b.x2) / 2} ${Math.min(b.y1, b.y2) - 42} ${b.x2} ${b.y2}`;
             return `
               <path d="${pathD}" fill="none" stroke="${b.color}" stroke-width="5.5" stroke-opacity="0.72" filter="url(#tf-glow)" stroke-linecap="round" />
@@ -1337,7 +1502,7 @@ export class TraitForgeUI {
             <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap;">
               <span class="tf-tile-badge" style="color:${badgeColor};">${sum.state}</span>
               ${shortBadge ? `<span class="tf-forecast-chip" style="color:${shortBadge.color};">${shortBadge.text}</span>` : ""}
-              ${enemy ? `<span class="tf-tile-badge tf-mono" style="color:#fbbf24;">${enemy.intent?.label || ""} ${enemy.intent?.dmg ? `⚔️${enemy.intent.dmg}` : enemy.intent?.value ? `🛡️+${enemy.intent.value}` : ""}</span>` : ""}
+              ${enemy ? `<span class="tf-tile-badge tf-mono ${enemy.intent?.dmg ? "intent-atk" : ""}" style="color:#fbbf24;">${enemy.intent?.label || ""} ${enemy.intent?.dmg ? `⚔️${enemy.intent.dmg}` : enemy.intent?.value ? `🛡️+${enemy.intent.value}` : ""}</span>` : ""}
             </div>
             ${enemy ? `
               <div class="tf-enemy-card ${enemy.isBoss ? "boss" : ""} ${enemy.phase2 ? "phase2" : ""} ${snareable ? "snareable" : ""} ${isHit ? "hit" : ""}">
@@ -1367,6 +1532,8 @@ export class TraitForgeUI {
       }
     }
 
+    const anyPlayable = e.hand.some((c) => e.mana >= getCardDisplay(c).cost);
+
     return `
       <div class="tf-main-grid">
         <div class="tf-panel">
@@ -1384,9 +1551,9 @@ export class TraitForgeUI {
             this._prevHpMap.set(m.uid, mCurPct);
             return `
               <div class="tf-party-slot ${isSel ? "selected" : ""} ${isPulsing ? "pulsing" : ""} ${m.hp <= 0 ? "dead" : ""}" data-party-slot="${idx}" data-party-uid="${m.uid}">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
                   <strong style="color:${m.color};font-size:12px;">${m.icon} ${m.name} <span style="color:#fde047;">${"★".repeat(m.starTier)}</span></strong>
-                  <span class="tf-mono" style="font-size:11px;">ATK ${m.atk + (m.tempAtk || 0)} · 🛡️${m.shield}</span>
+                  <span class="tf-mono" style="font-size:11px;">${isPulsing ? `<span style="color:#fde047;font-weight:900;margin-right:4px;">⚡ TRIGGER</span>` : ""}ATK ${m.atk + (m.tempAtk || 0)} · 🛡️${m.shield}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <div class="tf-hp-track" style="flex:1;">
@@ -1421,11 +1588,12 @@ export class TraitForgeUI {
               ${selectedInfo ? `Target ${selectedInfo.targetMode}: ${selectedInfo.name}` : "Select a card below"}
             </span>
           </div>
-          <div class="tf-arena-wrap ${e.flashSurgeActive ? "flash-surge" : ""}">
+          <div class="tf-arena-wrap ${e.flashSurgeActive ? "flash-surge" : ""} ${selectedInfo ? "cast-ready" : ""} ${this.arenaKick ? "impact-kick" : ""}">
             <canvas class="tf-arena-canvas" id="tf-arena-canvas" width="${ARENA_W}" height="${ARENA_H}"></canvas>
             <div class="tf-arena-grid" id="tf-arena-grid">
               ${tilesHtml.join("")}
             </div>
+            <svg id="tf-preview-svg" class="tf-beam-svg" style="z-index:20;" aria-hidden="true"></svg>
             ${this.impactCallout ? `
               <div class="tf-impact-callout" style="color:${this.impactCallout.color};">
                 <div style="font-size:16px;font-weight:900;letter-spacing:0.05em;">${this.impactCallout.title}</div>
@@ -1449,6 +1617,10 @@ export class TraitForgeUI {
               <span>Next Surge:</span>
               <strong style="color:#93c5fd;">${nextMilestone}</strong>
             </div>
+            <div class="tf-mono" style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#cbd5e1;">
+              <span>🔥 ${e.lastCascadeDmg || 0} DMG · ⚡ ${e.lastCascadeReactions || 0} React</span>
+              <strong style="color:${chainColor};">×${(1 + e.chainCount * 0.15).toFixed(2)} Mult</strong>
+            </div>
             <div class="tf-hp-track" style="height:5px;">
               <div class="tf-hp-fill" style="width:${Math.min(100, (e.chainCount / 12) * 100)}%;background:linear-gradient(90deg,${chainColor},#fde047);"></div>
             </div>
@@ -1465,17 +1637,17 @@ export class TraitForgeUI {
 
       <div class="tf-hand-bar">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="tf-stat tf-mono" style="background:#1e3a8a;border-color:#60a5fa;color:#fff;font-size:12px;">
               💎 MANA ${e.mana}/${e.maxMana}
             </span>
-            <span class="tf-stat tf-mono">Draw: ${e.drawPile.length}</span>
-            <span class="tf-stat tf-mono">Discard: ${e.discardPile.length}</span>
+            <button class="tf-btn tf-mono" data-open-deck="1" style="padding:3px 8px;font-size:11px;">Draw: ${e.drawPile.length}</button>
+            <button class="tf-btn tf-mono" data-open-deck="1" style="padding:3px 8px;font-size:11px;">Discard: ${e.discardPile.length}</button>
             <span class="tf-stat tf-mono">Eggs: ${e.pendingEggs.length} 🥚</span>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             ${e.getSnareableEnemies().length > 0 ? `<button class="tf-btn" id="tf-quick-snare-bar" ${e.mana < 1 || e.isResolving ? "disabled" : ""} style="background:#0f3a36;border-color:#2dd4bf;color:#5eead4;">🕸️ Catch Snareable (1⚡)</button>` : ""}
-            <button class="tf-btn danger" id="tf-end-turn" ${e.isResolving ? "disabled" : ""}>End Turn →</button>
+            <button class="tf-btn danger ${!anyPlayable && !e.isResolving ? "ready-end" : ""}" id="tf-end-turn" ${e.isResolving ? "disabled" : ""}>End Turn →</button>
           </div>
         </div>
 
@@ -1486,8 +1658,12 @@ export class TraitForgeUI {
             const cantAfford = e.mana < info.cost || e.isResolving;
             const isSel = e.selectedCardUid === card.uid;
             const isFoil = (card.tier || 1) >= 2 || card.corrupted || card.kind === "SUMMON";
+            const mid = (e.hand.length - 1) / 2;
+            const offset = cIdx - mid;
+            const fanRot = (offset * 1.4).toFixed(2);
+            const fanY = (Math.abs(offset) * 1.8).toFixed(1);
             return `
-              <button class="tf-card ${isSel ? "selected" : ""} ${isFoil ? "foil" : ""}" data-card-uid="${card.uid}" ${cantAfford ? "disabled" : ""} style="border-color:${isSel ? "#fde047" : info.color};">
+              <button class="tf-card ${isSel ? "selected" : ""} ${isFoil ? "foil" : ""}" data-card-uid="${card.uid}" ${cantAfford ? "disabled" : ""} style="border-color:${isSel ? "#fde047" : info.color};--fan-rot:${fanRot}deg;--fan-y:${fanY}px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
                   <span style="font-size:11px;font-weight:800;color:${info.color};">${info.icon} ${info.name}</span>
                   <span class="tf-mono" style="background:#0b1220;border:1px solid #3b82f6;border-radius:999px;padding:1px 6px;font-size:11px;font-weight:800;color:#93c5fd;">${info.cost}</span>
@@ -1925,6 +2101,13 @@ export class TraitForgeUI {
             <span>Master Deck (${e.masterDeck.length} Cards)</span>
             <button class="tf-btn" id="tf-close-deck">Close</button>
           </div>
+          ${e.phase === "COMBAT" ? `
+            <div class="tf-mono" style="display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:#cbd5e1;">
+              <span class="tf-stat">Draw Pile: ${e.drawPile.length}</span>
+              <span class="tf-stat">Hand: ${e.hand.length}</span>
+              <span class="tf-stat">Discard Pile: ${e.discardPile.length}</span>
+            </div>
+          ` : ""}
           <div class="tf-forge-grid">
             ${e.masterDeck.map((c) => {
               const info = getCardDisplay(c);
@@ -1972,6 +2155,12 @@ export class TraitForgeUI {
     this.root.querySelector("#tf-btn-deck")?.addEventListener("click", () => {
       this.showDeckModal = !this.showDeckModal;
       this.render();
+    });
+    this.root.querySelectorAll("[data-open-deck]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.showDeckModal = true;
+        this.render();
+      });
     });
     this.root.querySelector("#tf-close-deck")?.addEventListener("click", () => {
       this.showDeckModal = false;
@@ -2064,12 +2253,46 @@ export class TraitForgeUI {
           const k = `${tile.dataset.tileCol},${tile.dataset.tileRow}`;
           tile.classList.toggle("chain-linked", linked.has(k));
         });
+
+        const previewSvg = this.root.querySelector("#tf-preview-svg");
+        const arenaWrap = this.root.querySelector(".tf-arena-wrap");
+        if (previewSvg && arenaWrap) {
+          if (linked.size === 0) {
+            previewSvg.innerHTML = "";
+            return;
+          }
+          const wrapRect = arenaWrap.getBoundingClientRect();
+          const srcRect = el.getBoundingClientRect();
+          if (!wrapRect.width || !srcRect.width) return;
+          const sx = srcRect.left - wrapRect.left + srcRect.width * 0.5;
+          const sy = srcRect.top - wrapRect.top + srcRect.height * 0.5;
+          const arcColor = selectedCard ? (getCardDisplay(selectedCard).color || "#38bdf8") : "#38bdf8";
+          const paths = [];
+          linked.forEach((key) => {
+            const [lc, lr] = key.split(",");
+            if (Number(lc) === col && Number(lr) === row) return;
+            const dstEl = this.root.querySelector(`[data-tile-col="${lc}"][data-tile-row="${lr}"]`);
+            if (!dstEl) return;
+            const dRect = dstEl.getBoundingClientRect();
+            const dx = dRect.left - wrapRect.left + dRect.width * 0.5;
+            const dy = dRect.top - wrapRect.top + dRect.height * 0.5;
+            const cx = (sx + dx) * 0.5;
+            const cy = Math.min(sy, dy) - 22;
+            paths.push(
+              `<path class="tf-preview-arc" d="M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${dx.toFixed(1)} ${dy.toFixed(1)}" fill="none" stroke="${arcColor}" stroke-width="2.5" stroke-opacity="0.88" stroke-linecap="round" />` +
+              `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="5" fill="${arcColor}" fill-opacity="0.85" />`
+            );
+          });
+          previewSvg.innerHTML = paths.join("");
+        }
       });
     });
     this.root.querySelector("#tf-arena-grid")?.addEventListener("mouseleave", () => {
       this.root.querySelectorAll("[data-tile-col].chain-linked").forEach((tile) => {
         tile.classList.remove("chain-linked");
       });
+      const previewSvg = this.root.querySelector("#tf-preview-svg");
+      if (previewSvg) previewSvg.innerHTML = "";
     });
 
     // Victory / Intermission bindings

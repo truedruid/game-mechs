@@ -102,8 +102,37 @@ export class FXEngine {
     this.rings.push({ x, y, r: 8, maxR, color, life: 1.0 });
   }
 
-  spawnFloatText(x, y, text, color = "#fde047") {
-    this.texts.push({ x, y, text, color, life: 1.0, vy: -1.4 });
+  spawnFloatText(x, y, text, color = "#fde047", opts = {}) {
+    this.texts.push({
+      x,
+      y,
+      text,
+      color,
+      life: 1.0,
+      vy: opts.vy ?? -1.45,
+      scale: opts.scale ?? 1,
+      decay: opts.decay ?? 0.018
+    });
+  }
+
+  spawnDirectionalBurst(x1, y1, x2, y2, color = "#fde047", count = 10) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const baseAng = Math.atan2(dy, dx);
+    for (let i = 0; i < count; i++) {
+      const spread = ((i / Math.max(1, count - 1)) - 0.5) * 1.15;
+      const ang = baseAng + spread;
+      const spd = 2.8 + (i % 4) * 1.5;
+      this.particles.push({
+        x: x2,
+        y: y2,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 1.2,
+        size: 2.2 + (i % 3) * 0.9,
+        color,
+        life: 0.85
+      });
+    }
   }
 
   _loop(now) {
@@ -164,16 +193,21 @@ export class FXEngine {
       for (let i = this.texts.length - 1; i >= 0; i--) {
         const t = this.texts[i];
         t.y += t.vy * dt;
-        t.life -= 0.018 * dt;
+        t.life -= (t.decay || 0.018) * dt;
+        const age = 1 - Math.max(0, t.life);
+        const pop = age < 0.16 ? 1.42 - (age / 0.16) * 0.42 : 1.0;
+        const drawScale = (t.scale || 1) * pop;
         ctx.save();
         ctx.globalAlpha = Math.max(0, t.life);
+        ctx.translate(t.x, t.y);
+        ctx.scale(drawScale, drawScale);
         ctx.font = "900 15px Inter, system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.strokeStyle = "#000";
-        ctx.lineWidth = 4;
-        ctx.strokeText(t.text, t.x, t.y);
+        ctx.lineWidth = 4.5;
+        ctx.strokeText(t.text, 0, 0);
         ctx.fillStyle = t.color;
-        ctx.fillText(t.text, t.x, t.y);
+        ctx.fillText(t.text, 0, 0);
         ctx.restore();
         if (t.life <= 0) this.texts.splice(i, 1);
       }

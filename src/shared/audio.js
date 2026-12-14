@@ -168,6 +168,57 @@ export class AudioEngine {
     this.playVaal(true);
   }
 
+  playCardSelect() {
+    if (this.muted) return;
+    this.playTone(540, 0, "triangle", 0.045, 0.045, 0, 860);
+    this.noiseBurst(0.03, 0.03, 2600, 0, "highpass");
+  }
+
+  playCardCast(element = "ARCANE") {
+    if (this.muted) return;
+    const el = String(element || "").toUpperCase();
+    if (el === "LIGHTNING") {
+      this.playTone(680, 0, "sawtooth", 0.05, 0.09, 0, 1280);
+      this.noiseBurst(0.07, 0.06, 3200, 0.01, "highpass");
+    } else if (el === "FIRE") {
+      this.playTone(190, 0, "sawtooth", 0.07, 0.14, 0, 95);
+      this.noiseBurst(0.14, 0.07, 900, 0, "lowpass", 320);
+    } else if (el === "WATER") {
+      this.playTone(340, 0, "sine", 0.06, 0.12, 0, 620);
+      this.noiseBurst(0.12, 0.045, 1100, 0, "bandpass", 2100);
+    } else if (el === "OIL") {
+      this.playTone(170, 0, "triangle", 0.06, 0.13, 0, 260);
+      this.noiseBurst(0.11, 0.04, 600, 0, "lowpass", 200);
+    } else if (el === "CAPTURE") {
+      this.playTone(520, 0, "sine", 0.06, 0.1, 0, 920);
+      this.playTone(780, 0, "triangle", 0.05, 0.12, 0.05, 1180);
+    } else {
+      this.playTone(360, 0, "triangle", 0.055, 0.09, 0, 560);
+    }
+  }
+
+  playHitImpact(heavy = false) {
+    if (this.muted) return;
+    this.playTone(heavy ? 115 : 145, 0, "sine", heavy ? 0.16 : 0.09, heavy ? 0.15 : 0.09, 0, 38);
+    this.noiseBurst(heavy ? 0.1 : 0.055, heavy ? 0.11 : 0.05, heavy ? 1400 : 1800, 0, "bandpass", 380);
+  }
+
+  playWaveFinale(isBoss = false) {
+    if (this.muted) return;
+    if (isBoss) {
+      this.playTone(85, 0, "sine", 0.28, 0.45, 0, 32);
+      const chord = [392, 493.88, 587.33, 783.99, 987.77, 1174.66];
+      chord.forEach((f, idx) => {
+        this.playTone(f, 0, idx % 2 ? "triangle" : "sine", 0.11, 0.55, idx * 0.045);
+      });
+    } else {
+      this.playTone(392, 0, "triangle", 0.1, 0.2, 0);
+      this.playTone(493.88, 0, "sine", 0.1, 0.24, 0.05);
+      this.playTone(587.33, 0, "sine", 0.1, 0.28, 0.1);
+      this.playTone(783.99, 0, "triangle", 0.11, 0.34, 0.14);
+    }
+  }
+
   playBeaconChime() {
     this.playTone(523.25, 0, "triangle", 0.07, 0.16);
     this.playTone(783.99, 0, "sine", 0.07, 0.22, 0.06);
